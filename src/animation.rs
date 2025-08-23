@@ -1,6 +1,5 @@
 use std::time::Duration;
 use serde::{Deserialize, Serialize};
-use crate::assistant::Mood;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AnimationState {
@@ -91,19 +90,6 @@ impl AnimationState {
         
         // Update scale pulse for emphasis
         self.scale_pulse = 1.0 + (self.animation_time * 2.0).sin() * 0.02;
-    }
-    
-    pub fn set_animation_from_mood(&mut self, mood: &Mood) {
-        self.current_animation = match mood {
-            Mood::Happy => Animation::Happy,
-            Mood::Excited => Animation::Excited,
-            Mood::Focused => Animation::Listening,
-            Mood::Concerned => Animation::Concerned,
-            Mood::Pleased => Animation::Happy,
-            Mood::Thinking => Animation::Thinking,
-            Mood::Idle => Animation::Idle,
-        };
-        self.animation_time = 0.0;
     }
     
     pub fn start_speaking(&mut self, duration_seconds: f32) {
@@ -236,7 +222,6 @@ impl AnimationState {
         BodyTransform {
             position_offset: egui::Vec2::new(0.0, self.bounce_offset),
             scale: self.scale_pulse,
-            rotation: (self.animation_time * 0.2).sin() * 0.02, // Very subtle rotation
         }
     }
 }
@@ -265,7 +250,6 @@ pub enum MouthExpression {
 pub struct BodyTransform {
     pub position_offset: egui::Vec2,
     pub scale: f32,
-    pub rotation: f32,
 }
 
 impl Default for AnimationState {

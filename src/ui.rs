@@ -1,5 +1,4 @@
 use eframe::egui;
-use chrono::Local;
 use uuid::Uuid;
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
@@ -31,14 +30,68 @@ pub fn render_main_interface(
     is_processing: &mut bool,
     tts_service: &mut TTSService,
     task_parser: &mut TaskCommandParser,
+    show_full_interface: &mut bool,
+) {
+    if *show_full_interface {
+        render_full_interface(
+            ui,
+            assistant,
+            task_manager,
+            animation_state,
+            user_input,
+            chat_history,
+            llm_service,
+            chat_context,
+            response_receiver,
+            is_processing,
+            tts_service,
+            task_parser,
+            show_full_interface,
+        );
+    } else {
+        render_compact_interface(
+            ui,
+            assistant,
+            animation_state,
+            user_input,
+            chat_history,
+            llm_service,
+            chat_context,
+            response_receiver,
+            is_processing,
+            tts_service,
+            task_manager,
+            task_parser,
+            show_full_interface,
+        );
+    }
+}
+
+fn render_full_interface(
+    ui: &mut egui::Ui,
+    assistant: &mut Assistant,
+    task_manager: &mut TaskManager,
+    animation_state: &mut AnimationState,
+    user_input: &mut String,
+    chat_history: &mut Vec<ChatMessage>,
+    llm_service: &mut LLMService,
+    chat_context: &mut ChatContext,
+    response_receiver: &mut Option<Receiver<String>>,
+    is_processing: &mut bool,
+    tts_service: &mut TTSService,
+    task_parser: &mut TaskCommandParser,
+    show_full_interface: &mut bool,
 ) {
     ui.horizontal(|ui| {
         // Left panel - Codsworth Avatar and Chat
         ui.vertical(|ui| {
             ui.set_width(350.0);
             
-            // Codsworth Avatar
-            render_codsworth_avatar(ui, animation_state, assistant);
+            // Clickable Codsworth Avatar
+            let avatar_response = render_clickable_codsworth_avatar(ui, animation_state, assistant);
+            if avatar_response.clicked() {
+                *show_full_interface = false;
+            }
             
             ui.separator();
             
@@ -73,80 +126,154 @@ pub fn render_main_interface(
     });
 }
 
-fn render_codsworth_avatar(
+fn render_compact_interface(
+    ui: &mut egui::Ui,
+    assistant: &mut Assistant,
+    animation_state: &mut AnimationState,
+    user_input: &mut String,
+    chat_history: &mut Vec<ChatMessage>,
+    llm_service: &mut LLMService,
+    chat_context: &mut ChatContext,
+    response_receiver: &mut Option<Receiver<String>>,
+    is_processing: &mut bool,
+    tts_service: &mut TTSService,
+    task_manager: &mut TaskManager,
+    task_parser: &mut TaskCommandParser,
+    show_full_interface: &mut bool,
+) {
+    ui.vertical(|ui| {
+        ui.set_max_width(400.0);
+        
+        // Clickable Codsworth Avatar (slightly smaller in compact mode)
+        let avatar_response = render_clickable_codsworth_avatar(ui, animation_state, assistant);
+        if avatar_response.clicked() {
+            *show_full_interface = true;
+        }
+        
+        ui.add_space(5.0);
+        
+        // Chat History (scrollable) with transparent background
+        egui::ScrollArea::vertical()
+            .id_source("compact_chat_scroll")
+            .max_height(300.0)
+            .show(ui, |ui| {
+                render_chat_history(ui, chat_history);
+            });
+        
+        ui.add_space(5.0);
+        
+        // Input area
+        render_chat_input(
+            ui,
+            user_input,
+            assistant,
+            animation_state,
+            chat_history,
+            llm_service,
+            chat_context,
+            response_receiver,
+            is_processing,
+            tts_service,
+            task_manager,
+            task_parser,
+        );
+    });
+}
+
+fn render_clickable_codsworth_avatar(
     ui: &mut egui::Ui, 
     animation_state: &mut AnimationState,
     assistant: &Assistant,
-) {
-    let avatar_size = egui::Vec2::new(300.0, 200.0);
-    let (rect, _response) = ui.allocate_exact_size(avatar_size, egui::Sense::hover());
+) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(egui::Vec2::new(200.0, 200.0), egui::Sense::click());
     
     if ui.is_rect_visible(rect) {
         let painter = ui.painter_at(rect);
-        let center = rect.center();
         
-        // Get animation states
-        let body_transform = animation_state.get_body_transform();
-        let eye_state = animation_state.get_eye_state();
-        let mouth_state = animation_state.get_mouth_state();
-        
-        // Apply body transform
-        let animated_center = center + body_transform.position_offset;
-        let scale = body_transform.scale;
-        
-        // Draw body (robot-like base)
-        let body_rect = egui::Rect::from_center_size(
-            animated_center + egui::Vec2::new(0.0, 30.0),
-            egui::Vec2::new(80.0 * scale, 60.0 * scale),
-        );
-        painter.rect_filled(
-            body_rect,
-            8.0,
-            egui::Color32::from_rgb(70, 130, 180),
-        );
-        painter.rect_stroke(
-            body_rect,
-            8.0,
-            egui::Stroke::new(2.0, egui::Color32::from_rgb(50, 100, 150)),
-        );
-        
-        // Draw head
-        let head_radius = 40.0 * scale;
+        // Background circle (clickable area)
         painter.circle_filled(
-            animated_center,
-            head_radius,
-            egui::Color32::from_rgb(90, 150, 200),
+            rect.center(),
+            90.0,
+            if response.hovered() {
+                egui::Color32::from_rgb(45, 55, 75) // Slightly lighter when hovered
+            } else {
+                egui::Color32::from_rgb(35, 45, 65)
+            }
         );
-        painter.circle_stroke(
-            animated_center,
-            head_radius,
-            egui::Stroke::new(3.0, egui::Color32::from_rgb(60, 120, 170)),
-        );
         
-        // Draw eyes
-        draw_eyes(&painter, animated_center, &eye_state, scale);
+        // Draw the actual avatar content
+        render_avatar_content(&painter, rect, animation_state, assistant);
         
-        // Draw mouth
-        draw_mouth(&painter, animated_center, &mouth_state, scale);
-        
-        // Draw mood indicator
-        draw_mood_indicator(&painter, animated_center, assistant.get_current_mood(), scale);
-        
-        // Draw status light
-        draw_status_light(&painter, animated_center, animation_state, scale);
+        // Border highlight when hovered
+        if response.hovered() {
+            painter.circle_stroke(
+                rect.center(),
+                90.0,
+                egui::Stroke::new(2.0, egui::Color32::from_rgb(100, 150, 255))
+            );
+        }
     }
     
-    // Status text
-    ui.vertical_centered(|ui| {
-        ui.add_space(10.0);
-        ui.label(egui::RichText::new(&assistant.name).size(18.0).strong());
-        
-        let mood_text = format!("Mood: {:?}", assistant.get_current_mood());
-        ui.label(egui::RichText::new(mood_text).size(12.0).color(egui::Color32::GRAY));
-        
-        let animation_text = format!("Status: {:?}", animation_state.current_animation);
-        ui.label(egui::RichText::new(animation_text).size(12.0).color(egui::Color32::GRAY));
-    });
+    response
+}
+
+fn render_avatar_content(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    animation_state: &mut AnimationState,
+    assistant: &Assistant,
+) {
+    let center = rect.center();
+    
+    // Get animation states
+    let body_transform = animation_state.get_body_transform();
+    let eye_state = animation_state.get_eye_state();
+    let mouth_state = animation_state.get_mouth_state();
+    
+    // Apply body transform
+    let animated_center = center + body_transform.position_offset;
+    let scale = body_transform.scale;
+    
+    // Draw body (robot-like base)
+    let body_rect = egui::Rect::from_center_size(
+        animated_center + egui::Vec2::new(0.0, 30.0),
+        egui::Vec2::new(80.0 * scale, 60.0 * scale),
+    );
+    painter.rect_filled(
+        body_rect,
+        8.0,
+        egui::Color32::from_rgb(70, 130, 180),
+    );
+    painter.rect_stroke(
+        body_rect,
+        8.0,
+        egui::Stroke::new(2.0, egui::Color32::from_rgb(50, 100, 150)),
+    );
+    
+    // Draw head
+    let head_radius = 40.0 * scale;
+    painter.circle_filled(
+        animated_center,
+        head_radius,
+        egui::Color32::from_rgb(90, 150, 200),
+    );
+    painter.circle_stroke(
+        animated_center,
+        head_radius,
+        egui::Stroke::new(3.0, egui::Color32::from_rgb(60, 120, 170)),
+    );
+    
+    // Draw eyes
+    draw_eyes(&painter, animated_center, &eye_state, scale);
+    
+    // Draw mouth
+    draw_mouth(&painter, animated_center, &mouth_state, scale);
+    
+    // Draw mood indicator
+    draw_mood_indicator(&painter, animated_center, assistant.get_current_mood(), scale);
+    
+    // Draw status light
+    draw_status_light(&painter, animated_center, animation_state, scale);
 }
 
 fn draw_eyes(painter: &egui::Painter, center: egui::Pos2, eye_state: &EyeState, scale: f32) {
@@ -309,29 +436,37 @@ fn draw_status_light(painter: &egui::Painter, center: egui::Pos2, animation_stat
 }
 
 fn render_chat_history(ui: &mut egui::Ui, chat_history: &[ChatMessage]) {
-    ui.label(egui::RichText::new("Conversation").size(14.0).strong());
+    // Add a subtle background for readability on transparent window
+    let frame = egui::Frame::none()
+        .fill(egui::Color32::from_rgba_premultiplied(20, 20, 20, 180))
+        .rounding(egui::Rounding::same(8.0))
+        .inner_margin(egui::Margin::same(8.0));
     
-    egui::ScrollArea::vertical()
-        .id_source("chat_history_scroll")
-        .max_height(200.0)
-        .stick_to_bottom(true)
-        .show(ui, |ui| {
-            for message in chat_history.iter().rev().take(10).rev() {
-                ui.horizontal(|ui| {
-                    let color = if message.sender == "You" {
-                        egui::Color32::from_rgb(100, 150, 255)
-                    } else {
-                        egui::Color32::from_rgb(100, 255, 150)
-                    };
+    frame.show(ui, |ui| {
+        ui.label(egui::RichText::new("Conversation").size(14.0).strong().color(egui::Color32::WHITE));
+        
+        egui::ScrollArea::vertical()
+            .id_source("chat_history_scroll")
+            .max_height(200.0)
+            .stick_to_bottom(true)
+            .show(ui, |ui| {
+                for message in chat_history.iter().rev().take(10).rev() {
+                    ui.horizontal(|ui| {
+                        let color = if message.sender == "You" {
+                            egui::Color32::from_rgb(100, 150, 255)
+                        } else {
+                            egui::Color32::from_rgb(100, 255, 150)
+                        };
+                        
+                        ui.label(egui::RichText::new(&message.sender).color(color).strong());
+                        ui.label(egui::RichText::new(":").color(egui::Color32::WHITE));
+                    });
                     
-                    ui.label(egui::RichText::new(&message.sender).color(color).strong());
-                    ui.label(":");
-                });
-                
-                ui.label(&message.message);
-                ui.add_space(5.0);
-            }
-        });
+                    ui.label(egui::RichText::new(&message.message).color(egui::Color32::WHITE));
+                    ui.add_space(5.0);
+                }
+            });
+    });
 }
 
 fn render_chat_input(
@@ -348,22 +483,29 @@ fn render_chat_input(
     task_manager: &mut TaskManager,
     task_parser: &mut TaskCommandParser,
 ) {
-    ui.horizontal(|ui| {
-        let response = ui.add(
-            egui::TextEdit::singleline(user_input)
-                .hint_text("Ask Codsworth for help...")
-                .desired_width(250.0),
-        );
-        
-        let send_clicked = ui.button("Send").clicked();
-        
-        if (response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))) || send_clicked {
-            if !user_input.trim().is_empty() && !*is_processing {
-                // Check for immediate task actions in user input
-                let task_actions = task_parser.parse_llm_response(user_input);
-                let mut immediate_task_response = String::new();
-                
-                if !task_actions.is_empty() {
+    // Add a subtle background for the input area
+    let frame = egui::Frame::none()
+        .fill(egui::Color32::from_rgba_premultiplied(20, 20, 20, 180))
+        .rounding(egui::Rounding::same(8.0))
+        .inner_margin(egui::Margin::same(8.0));
+    
+    frame.show(ui, |ui| {
+        ui.horizontal(|ui| {
+            let response = ui.add(
+                egui::TextEdit::singleline(user_input)
+                    .hint_text("Ask Codsworth for help...")
+                    .desired_width(250.0),
+            );
+            
+            let send_clicked = ui.button("Send").clicked();
+            
+            if (response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))) || send_clicked {
+                if !user_input.trim().is_empty() && !*is_processing {
+                    // Check for immediate task actions in user input
+                    let task_actions = task_parser.parse_llm_response(user_input);
+                    let mut immediate_task_response = String::new();
+                    
+                    if !task_actions.is_empty() {
                     let task_results = task_parser.execute_task_actions(task_actions, task_manager);
                     if !task_results.is_empty() {
                         immediate_task_response = task_results;
@@ -372,7 +514,6 @@ fn render_chat_input(
                         chat_history.push(ChatMessage {
                             sender: "Codsworth".to_string(),
                             message: immediate_task_response.clone(),
-                            timestamp: Local::now(),
                         });
                     }
                 }
@@ -381,7 +522,6 @@ fn render_chat_input(
                 chat_history.push(ChatMessage {
                     sender: "You".to_string(),
                     message: user_input.clone(),
-                    timestamp: Local::now(),
                 });
                 
                 // Only proceed with LLM if we didn't handle it as a direct task command
@@ -426,21 +566,22 @@ fn render_chat_input(
                 }
                 
                 user_input.clear();
+                }
             }
-        }
-    });
-    
-    // Quick action buttons
-    ui.horizontal(|ui| {
-        if ui.small_button("New Task").clicked() {
-            user_input.clone_from(&"Create a new task".to_string());
-        }
-        if ui.small_button("Show Tasks").clicked() {
-            user_input.clone_from(&"Show my tasks".to_string());
-        }
-        if ui.small_button("Tips").clicked() {
-            user_input.clone_from(&"Give me productivity tips".to_string());
-        }
+        });
+        
+        // Quick action buttons
+        ui.horizontal(|ui| {
+            if ui.small_button("New Task").clicked() {
+                user_input.clone_from(&"Create a new task".to_string());
+            }
+            if ui.small_button("Show Tasks").clicked() {
+                user_input.clone_from(&"Show my tasks".to_string());
+            }
+            if ui.small_button("Tips").clicked() {
+                user_input.clone_from(&"Give me productivity tips".to_string());
+            }
+        });
     });
 }
 

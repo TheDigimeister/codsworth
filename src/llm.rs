@@ -30,13 +30,13 @@ pub struct LLMService {
 
 #[derive(Debug, Clone)]
 pub struct ChatContext {
-    pub conversation_history: Vec<ChatMessage>,
+    pub conversation_history: Vec<LLMChatMessage>,
     pub system_prompt: String,
     pub max_history_length: usize,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ChatMessage {
+pub struct LLMChatMessage {
     pub role: String,
     pub content: String,
     pub timestamp: chrono::DateTime<chrono::Local>,
@@ -294,7 +294,7 @@ impl ChatContext {
     }
 
     pub fn add_message(&mut self, role: &str, content: &str) {
-        self.conversation_history.push(ChatMessage {
+        self.conversation_history.push(LLMChatMessage {
             role: role.to_string(),
             content: content.to_string(),
             timestamp: chrono::Local::now(),
@@ -304,9 +304,5 @@ impl ChatContext {
         if self.conversation_history.len() > self.max_history_length {
             self.conversation_history.remove(0);
         }
-    }
-
-    pub fn clear(&mut self) {
-        self.conversation_history.clear();
     }
 }

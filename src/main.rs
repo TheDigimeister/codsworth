@@ -1,4 +1,3 @@
-use eframe::egui;
 use std::time::{Duration, Instant};
 use std::sync::mpsc::Receiver;
 
@@ -9,42 +8,14 @@ mod ui;
 mod llm;
 mod tts;
 mod task_parser;
+mod transparency;
 
 use assistant::Assistant;
-use tasks::TaskManager;
+use tasks::{TaskManager, ChatMessage};
 use animation::AnimationState;
 use llm::{LLMService, ChatContext};
 use tts::TTSService;
 use task_parser::TaskCommandParser;
-
-fn main() -> Result<(), eframe::Error> {
-    env_logger::init();
-    
-    let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_inner_size([800.0, 600.0])
-            .with_min_inner_size([600.0, 400.0])
-            .with_title("Codsworth - Your Personal Assistant"),
-        ..Default::default()
-    };
-
-    eframe::run_native(
-        "Codsworth",
-        options,
-        Box::new(|cc| {
-            // Configure the fonts
-            configure_fonts(&cc.egui_ctx);
-            
-            Ok(Box::new(CodsworthApp::new(cc)))
-        }),
-    )
-}
-
-fn configure_fonts(ctx: &egui::Context) {
-    // Use default fonts - custom fonts can be added later
-    let fonts = egui::FontDefinitions::default();
-    ctx.set_fonts(fonts);
-}
 
 struct CodsworthApp {
     assistant: Assistant,
@@ -59,17 +30,13 @@ struct CodsworthApp {
     is_processing: bool,
     tts_service: TTSService,
     task_parser: TaskCommandParser,
-}
-
-#[derive(Clone)]
-struct ChatMessage {
-    sender: String,
-    message: String,
-    timestamp: chrono::DateTime<chrono::Local>,
+    show_full_interface: bool,
+    debug_transparency: bool,
+    transparency_applied: bool,
 }
 
 impl CodsworthApp {
-    fn new(_cc: &eframe::CreationContext<'_>) -> Self {
+    fn new() -> Self {
         Self {
             assistant: Assistant::new(),
             task_manager: TaskManager::new(),
@@ -83,12 +50,24 @@ impl CodsworthApp {
             is_processing: false,
             tts_service: TTSService::default(),
             task_parser: TaskCommandParser::default(),
+            show_full_interface: false,
+            debug_transparency: false,
+            transparency_applied: false,
         }
     }
-}
 
-impl eframe::App for CodsworthApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn toggle_interface_mode(&mut self) {
+        self.show_full_interface = !self.show_full_interface;
+        println!("Interface mode switched to: {}", if self.show_full_interface { "Full" } else { "Compact" });
+        log::info!("Interface mode switched to: {}", if self.show_full_interface { "Full" } else { "Compact" });
+    }
+
+    fn toggle_debug_transparency(&mut self) {
+        self.debug_transparency = !self.debug_transparency;
+        println!("Debug mode toggled: {} (red overlay in compact mode)", self.debug_transparency);
+    }
+
+    fn update(&mut self, ctx: &egui::Context) {
         let now = Instant::now();
         let delta_time = now.duration_since(self.last_frame_time);
         self.last_frame_time = now;
@@ -112,7 +91,6 @@ impl eframe::App for CodsworthApp {
                 self.chat_history.push(ChatMessage {
                     sender: "Codsworth".to_string(),
                     message: final_response.clone(),
-                    timestamp: chrono::Local::now(),
                 });
                 
                 // Add to LLM context
@@ -150,22 +128,158 @@ impl eframe::App for CodsworthApp {
         // Request repaint for smooth animation
         ctx.request_repaint_after(Duration::from_millis(16)); // ~60 FPS
         
-        // Main UI
-        egui::CentralPanel::default().show(ctx, |ui| {
-            ui::render_main_interface(
-                ui,
-                &mut self.assistant,
-                &mut self.task_manager,
-                &mut self.animation_state,
-                &mut self.user_input,
-                &mut self.chat_history,
-                &mut self.llm_service,
-                &mut self.chat_context,
-                &mut self.response_receiver,
-                &mut self.is_processing,
-                &mut self.tts_service,
-                &mut self.task_parser,
-            );
-        });
+        // Set background based on interface mode
+        if self.show_full_interface {
+            // Opaque background for full interface
+            ctx.set_visuals(egui::Visuals::dark());
+            
+            egui::CentralPanel::default().show(ctx, |ui| {
+                ui::render_main_interface(
+                    ui,
+                    &mut self.assistant,
+                    &mut self.task_manager,
+                    &mut self.animation_state,
+                    &mut self.user_input,
+                    &mut self.chat_history,
+                    &mut self.llm_service,
+                    &mut self.chat_context,
+                    &mut self.response_receiver,
+                    &mut self.is_processing,
+                    &mut self.tts_service,
+                    &mut self.task_parser,
+                    &mut self.show_full_interface,
+                );
+            });
+        } else {
+            // Compact mode with true transparency
+            let mut visuals = egui::Visuals::dark();
+            
+            // Use completely transparent background for true transparency
+            let compact_bg = if self.debug_transparency {
+                egui::Color32::from_rgba_premultiplied(180, 20, 20, 80) // Semi-transparent red for debug
+            } else {
+                egui::Color32::TRANSPARENT // Fully transparent background
+            };
+            
+            // Make all background elements transparent
+            visuals.window_fill = compact_bg;
+            visuals.panel_fill = compact_bg;
+            visuals.extreme_bg_color = compact_bg;
+            visuals.faint_bg_color = compact_bg;
+            visuals.code_bg_color = compact_bg;
+            visuals.window_stroke = egui::Stroke::NONE; // Remove window border
+            visuals.window_shadow = egui::Shadow::NONE; // Remove window shadow
+            
+            // Make widgets fully transparent
+            visuals.widgets.noninteractive.bg_fill = egui::Color32::TRANSPARENT;
+            visuals.widgets.inactive.bg_fill = egui::Color32::TRANSPARENT;
+            visuals.widgets.hovered.bg_fill = egui::Color32::from_rgba_premultiplied(60, 60, 80, 80); // Slight visibility on hover
+            visuals.widgets.active.bg_fill = egui::Color32::from_rgba_premultiplied(80, 80, 120, 100); // Slight visibility when active
+            
+            // Keep text readable without background
+            visuals.override_text_color = Some(egui::Color32::WHITE);
+            
+            ctx.set_visuals(visuals);
+            
+            egui::CentralPanel::default()
+                .frame(egui::Frame {
+                    fill: compact_bg,
+                    stroke: egui::Stroke::NONE, // Remove frame border
+                    inner_margin: egui::Margin::same(8.0), // Smaller margin for more transparency
+                    outer_margin: egui::Margin::ZERO,
+                    shadow: egui::Shadow::NONE, // Remove shadow for transparency
+                    rounding: egui::Rounding::same(4.0), // Smaller rounding
+                })
+                .show(ctx, |ui| {
+                    ui::render_main_interface(
+                        ui,
+                        &mut self.assistant,
+                        &mut self.task_manager,
+                        &mut self.animation_state,
+                        &mut self.user_input,
+                        &mut self.chat_history,
+                        &mut self.llm_service,
+                        &mut self.chat_context,
+                        &mut self.response_receiver,
+                        &mut self.is_processing,
+                        &mut self.tts_service,
+                        &mut self.task_parser,
+                        &mut self.show_full_interface,
+                    );
+                });
+        }
+    }
+}
+
+fn main() -> Result<(), eframe::Error> {
+    env_logger::init();
+
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size([420.0, 500.0])
+            .with_min_inner_size([420.0, 500.0])
+            .with_decorations(false)
+            .with_transparent(true),
+        ..Default::default()
+    };
+
+    eframe::run_native(
+        "Codsworth - Your Personal Assistant",
+        options,
+        Box::new(|cc| {
+            Ok(Box::new(CodsworthAppWrapper::new(cc)))
+        }),
+    )
+}
+
+struct CodsworthAppWrapper {
+    app: CodsworthApp,
+    last_interface_mode: bool,
+}
+
+impl CodsworthAppWrapper {
+    fn new(_cc: &eframe::CreationContext<'_>) -> Self {
+        Self {
+            app: CodsworthApp::new(),
+            last_interface_mode: false,
+        }
+    }
+}
+
+impl eframe::App for CodsworthAppWrapper {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // Enable transparency using Windows API directly by finding the window
+        if !self.app.transparency_applied {
+            #[cfg(windows)]
+            {
+                // Enable transparency by finding the window by title
+                let _ = transparency::enable_window_transparency_by_title("Codsworth - Your Personal Assistant");
+            }
+            self.app.transparency_applied = true;
+        }
+        
+        // Dynamic window sizing based on interface mode (only resize when mode changes)
+        if self.app.show_full_interface != self.last_interface_mode {
+            if self.app.show_full_interface {
+                // Full interface mode - larger window
+                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::Vec2::new(800.0, 600.0)));
+            } else {
+                // Compact mode - smaller window
+                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::Vec2::new(420.0, 500.0)));
+            }
+            self.last_interface_mode = self.app.show_full_interface;
+        }
+        
+        // Debug transparency toggle (press 'T' to test)
+        if ctx.input(|i| i.key_pressed(egui::Key::T)) {
+            self.app.toggle_debug_transparency();
+        }
+        
+        // Interface mode toggle (press 'Ctrl+M' to switch between compact and full)
+        if ctx.input(|i| i.key_pressed(egui::Key::M) && i.modifiers.ctrl) {
+            self.app.toggle_interface_mode();
+        }
+        
+        self.app.update(ctx);
     }
 }

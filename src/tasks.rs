@@ -3,6 +3,12 @@ use chrono::{DateTime, Local};
 use uuid::Uuid;
 use std::collections::HashMap;
 
+#[derive(Debug, Clone)]
+pub struct ChatMessage {
+    pub sender: String,
+    pub message: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub enum TaskStatus {
     Todo,
@@ -51,26 +57,6 @@ impl Task {
         }
     }
     
-    pub fn with_priority(mut self, priority: TaskPriority) -> Self {
-        self.priority = priority;
-        self
-    }
-    
-    pub fn with_due_date(mut self, due_date: DateTime<Local>) -> Self {
-        self.due_date = Some(due_date);
-        self
-    }
-    
-    pub fn with_tags(mut self, tags: Vec<String>) -> Self {
-        self.tags = tags;
-        self
-    }
-    
-    pub fn with_estimated_duration(mut self, minutes: u32) -> Self {
-        self.estimated_duration = Some(minutes);
-        self
-    }
-    
     pub fn mark_completed(&mut self) {
         self.status = TaskStatus::Completed;
         self.completed_at = Some(Local::now());
@@ -78,10 +64,6 @@ impl Task {
     
     pub fn mark_in_progress(&mut self) {
         self.status = TaskStatus::InProgress;
-    }
-    
-    pub fn mark_cancelled(&mut self) {
-        self.status = TaskStatus::Cancelled;
     }
     
     pub fn is_overdue(&self) -> bool {
@@ -151,15 +133,6 @@ impl TaskStatus {
             TaskStatus::Cancelled => egui::Color32::from_rgb(150, 100, 100),
         }
     }
-    
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            TaskStatus::Todo => "To Do",
-            TaskStatus::InProgress => "In Progress",
-            TaskStatus::Completed => "Completed",
-            TaskStatus::Cancelled => "Cancelled",
-        }
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -200,18 +173,6 @@ impl TaskManager {
         let id = task.id;
         self.tasks.insert(id, task);
         id
-    }
-    
-    pub fn remove_task(&mut self, id: &Uuid) -> Option<Task> {
-        self.tasks.remove(id)
-    }
-    
-    pub fn get_task(&self, id: &Uuid) -> Option<&Task> {
-        self.tasks.get(id)
-    }
-    
-    pub fn get_task_mut(&mut self, id: &Uuid) -> Option<&mut Task> {
-        self.tasks.get_mut(id)
     }
     
     pub fn update_task<F>(&mut self, id: &Uuid, updater: F) -> bool 
@@ -272,14 +233,13 @@ impl TaskManager {
         let total = self.tasks.len();
         let completed = self.tasks.values().filter(|t| t.status == TaskStatus::Completed).count();
         let in_progress = self.tasks.values().filter(|t| t.status == TaskStatus::InProgress).count();
-        let todo = self.tasks.values().filter(|t| t.status == TaskStatus::Todo).count();
+        let _todo = self.tasks.values().filter(|t| t.status == TaskStatus::Todo).count();
         let overdue = self.tasks.values().filter(|t| t.is_overdue()).count();
         
         TaskStatistics {
             total,
             completed,
             in_progress,
-            todo,
             overdue,
             completion_rate: if total > 0 { completed as f32 / total as f32 } else { 0.0 },
         }
@@ -364,7 +324,6 @@ pub struct TaskStatistics {
     pub total: usize,
     pub completed: usize,
     pub in_progress: usize,
-    pub todo: usize,
     pub overdue: usize,
     pub completion_rate: f32,
 }

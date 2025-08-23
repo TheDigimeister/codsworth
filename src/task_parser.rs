@@ -1,7 +1,6 @@
 use regex::Regex;
 use crate::tasks::{Task, TaskManager, TaskPriority};
 use chrono::{Local, DateTime};
-use uuid::Uuid;
 
 #[derive(Debug, Clone)]
 pub enum TaskAction {
@@ -12,16 +11,12 @@ pub enum TaskAction {
         due_date: Option<DateTime<Local>>,
     },
     Complete {
-        task_id: Option<Uuid>,
         title_pattern: Option<String>,
     },
     List,
     Update {
-        task_id: Option<Uuid>,
         title_pattern: Option<String>,
         new_title: Option<String>,
-        new_description: Option<String>,
-        new_priority: Option<TaskPriority>,
     },
 }
 
@@ -96,7 +91,6 @@ impl TaskCommandParser {
                     let title_pattern = title_match.as_str().trim().to_string();
                     if !title_pattern.is_empty() {
                         actions.push(TaskAction::Complete {
-                            task_id: None,
                             title_pattern: Some(title_pattern),
                         });
                         break;
@@ -121,11 +115,8 @@ impl TaskCommandParser {
                     let new_title = new_title.as_str().trim().to_string();
                     if !old_title.is_empty() && !new_title.is_empty() {
                         actions.push(TaskAction::Update {
-                            task_id: None,
                             title_pattern: Some(old_title),
                             new_title: Some(new_title),
-                            new_description: None,
-                            new_priority: None,
                         });
                         break;
                     }
@@ -152,7 +143,7 @@ impl TaskCommandParser {
                     responses.push(format!("✅ Created task: \"{}\"", title));
                 }
                 
-                TaskAction::Complete { task_id: _, title_pattern } => {
+                TaskAction::Complete { title_pattern } => {
                     if let Some(pattern) = title_pattern {
                         // First, find the matching task ID and title
                         let task_info = {
@@ -192,7 +183,7 @@ impl TaskCommandParser {
                     }
                 }
                 
-                TaskAction::Update { task_id: _, title_pattern, new_title, new_description: _, new_priority: _ } => {
+                TaskAction::Update { title_pattern, new_title } => {
                     if let (Some(pattern), Some(new_title)) = (title_pattern, new_title) {
                         // First, find the matching task ID and title
                         let task_info = {
